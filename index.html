@@ -47,8 +47,9 @@ const EMPTY=()=>({rating:'',name:'',goals:'',assists:'',passes:'',defense:''});
 // Coordinates are normalized against the full screenshot, based on the supplied 950x480 scoreboard.
 const ROWS=[[.444,.516],[.522,.594],[.600,.672],[.680,.756]];
 const COLS={
- A:{rating:[.032,.070],name:[.108,.215],goals:[.216,.263],assists:[.265,.319],passes:[.321,.386],defense:[.389,.455]},
- B:{rating:[.490,.530],name:[.565,.675],goals:[.676,.723],assists:[.725,.779],passes:[.781,.839],defense:[.841,.902]}
+ A:{rating:[.034,.069],name:[.132,.219],goals:[.222,.249],assists:[.289,.316],passes:[.356,.383],defense:[.425,.452]},
+ B:{rating:[.490,.527],name:[.568,.680],goals:[.675,.702],assists:[.742,.769],passes:[.809,.836],defense:[.878,.905]}
+};
 };
 function status(t){$('status').textContent=t}
 function renderTable(id,rows){
@@ -74,19 +75,25 @@ $('drop').addEventListener('drop',e=>{e.preventDefault();$('drop').style.borderC
 function makeCrop(x1,y1,x2,y2,scale=6,variant=0){
  const w=sourceImage.naturalWidth,h=sourceImage.naturalHeight;
  const sx=Math.round(x1*w),sy=Math.round(y1*h),sw=Math.max(1,Math.round((x2-x1)*w)),sh=Math.max(1,Math.round((y2-y1)*h));
- const c=document.createElement('canvas');c.width=sw*scale;c.height=sh*scale;
- const ctx=c.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(sourceImage,sx,sy,sw,sh,0,0,c.width,c.height);
- const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
- // Increase local contrast and create two threshold variants for tiny white scoreboard glyphs.
+ const canvas=document.createElement('canvas');canvas.width=sw*scale;canvas.height=sh*scale;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ ctx.drawImage(sourceImage,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+ const image=ctx.getImageData(0,0,canvas.width,canvas.height),d=image.data;
+ let sum=0,count=0;
+ for(let i=0;i<d.length;i+=4){sum+=(d[i]*.299+d[i+1]*.587+d[i+2]*.114);count++;}
+ const mean=sum/Math.max(1,count);
  for(let i=0;i<d.length;i+=4){
-  let v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114);
-  if(variant===0){v=Math.max(0,Math.min(255,(v-82)*1.9+128));}
-  else if(variant===1){v=v>145?255:0;}
-  else {v=v>112?255:0;}
+  const r=d[i],g=d[i+1],b=d[i+2];
+  let v=r*.299+g*.587+b*.114;
+  if(variant===0) v=Math.max(0,Math.min(255,(v-75)*2.05+132));
+  else if(variant===1) v=v>Math.max(105,Math.min(175,mean+10))?255:0;
+  else if(variant===2) v=Math.max(0,Math.min(255,(b-65)*2.0+125));
+  else if(variant===3) v=Math.max(0,Math.min(255,(g-65)*2.0+125));
   d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;
  }
- ctx.putImageData(im,0,0);
- return c;
+ ctx.putImageData(image,0,0);
+ return canvas;
 }
 async function getWorker(){
  if(worker)return worker;
@@ -97,47 +104,78 @@ async function getWorker(){
  return worker;
 }
 function normalizeNumeric(text,field){
- let s=(text||'').replace(/[^0-9.,]/g,'').replace(/,/g,'.');
+ const raw=(text||'').toUpperCase().replace(/[OQ]/g,'0').replace(/[IL|]/g,'1');
+ let s=raw.replace(/[^0-9.,]/g,'').replace(/,/g,'.');
  if(field==='rating'){
-  const explicit=s.match(/[0-9]{1,2}\\.[0-9]/);
-  if(explicit)return explicit[0];
-  const digits=s.replace(/\\D/g,'');
+  const explicit=s.match(/(?:10|[0-9])\.[0-9]/);
+  if(explicit){
+   const n=Number(explicit[0]);
+   return n>=0.1&&n<=10.0?n.toFixed(1):'';
+  }
+  const digits=s.replace(/\D/g,'');
   if(digits==='100')return '10.0';
-  if(digits.length===2&&digits[0]>='7'&&digits[0]<='9')return digits[0]+'.'+digits[1];
-  if(digits.length===1)return digits+'.0';
+  if(digits.length===2){
+   const n=Number(digits[0]+'.'+digits[1]);
+   return n>=0.1&&n<=10.0?n.toFixed(1):'';
+  }
+  if(digits.length===1){
+   const n=Number(digits);
+   return n>=1&&n<=9?n.toFixed(1):'';
+  }
   return '';
  }
- const m=s.match(/[0-9]{1,2}/);return m?m[0]:'';
+ const m=s.match(/[0-9]{1,2}/);
+ if(!m)return '';
+ const n=Number(m[0]);
+ return n>=0&&n<=99?String(n):'';
 }
 function normalizeName(text){
- let s=(text||'').replace(/[|]/g,'I').replace(/[^A-Za-z0-9 _.'-]/g,' ').replace(/\s+/g,' ').trim();
- s=s.replace(/^(?:Lv\.?\s*)/i,'').replace(/^(?:Bez\s*\|\s*)/i,'');
- return s.slice(0,28);
+ let s=(text||'').replace(/[|]/g,'|').replace(/[^A-Za-z0-9 _.'|\-]/g,' ').replace(/\s+/g,' ').trim();
+ // Preserve in-game prefixes such as "Lv." and "Bez |".
+ return s.slice(0,32);
 }
 async function readCell(box,field,team,rowIndex){
- const [x1,x2]=box,[y1,y2]=ROWS[rowIndex];
- // Keep each OCR cell inside its own column and row; do not reuse another column's text.
- const padY=.006, crop=makeCrop(x1,y1+padY,x2,y2-padY,field==='name'?5:7,0);
- const w=await getWorker();
- const numeric=field!=='name';
- await w.setParameters({
-  tessedit_pageseg_mode:numeric?'10':'7',
-  tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\'-|',
-  user_defined_dpi:'300'
- });
- let result=await w.recognize(crop), raw=result.data.text||'', conf=result.data.confidence||0;
- let value=numeric?normalizeNumeric(raw,field):normalizeName(raw);
- // Retry with a harder threshold if first pass is empty or weak.
- if(!value||conf<38){
-  const firstConfidence=conf;
-  const alt=makeCrop(x1,y1+padY,x2,y2-padY,field==='name'?6:8,1);
-  result=await w.recognize(alt);raw=result.data.text||'';
-  const secondConfidence=result.data.confidence||0;
-  const candidate=numeric?normalizeNumeric(raw,field):normalizeName(raw);
-  if(candidate&&(!value||secondConfidence>firstConfidence)){value=candidate;conf=secondConfidence;}
+ const [x1,x2]=box,[rowTop,rowBottom]=ROWS[rowIndex];
+ const rowH=rowBottom-rowTop;
+ let y1=rowTop,y2=rowBottom;
+ if(field==='rating'){y1=rowTop+rowH*.43;y2=rowBottom-rowH*.06;}
+ else if(field==='name'){y1=rowTop+rowH*.14;y2=rowBottom-rowH*.12;}
+ else {y1=rowTop+rowH*.24;y2=rowBottom-rowH*.22;}
+ const scale=field==='name'?7:9;
+ const worker=await getWorker(),numeric=field!=='name';
+ const candidates=[];
+ const variants=numeric?[0,1,2,3]:[0,1];
+ const modes=numeric?['8','7']:['7','8'];
+ for(const variant of variants){
+  const crop=makeCrop(x1,y1,x2,y2,scale,variant);
+  for(const mode of modes){
+   await worker.setParameters({
+    tessedit_pageseg_mode:mode,
+    tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\'-|',
+    user_defined_dpi:'300',
+    preserve_interword_spaces:'1'
+   });
+   const result=await worker.recognize(crop);
+   const raw=result.data.text||'';
+   const confidence=Number(result.data.confidence)||0;
+   const value=numeric?normalizeNumeric(raw,field):normalizeName(raw);
+   if(value){
+    let score=confidence;
+    if(field==='rating'){
+     const n=Number(value);
+     if(n<0.1||n>10)score-=100;
+     if(value.includes('.'))score+=8;
+     if(value==='10.0')score+=3;
+    }
+    if(field==='name'&&value.length<2)score-=20;
+    candidates.push({value,score,confidence,crop});
+   }
+  }
  }
- lastCrops.push({team,row:rowIndex+1,field,canvas:crop});
- return {value,confidence:Math.round(conf)};
+ candidates.sort((a,b)=>b.score-a.score);
+ const best=candidates[0]||null;
+ lastCrops.push({team,row:rowIndex+1,field,canvas:best?best.crop:makeCrop(x1,y1,x2,y2,scale,0)});
+ return {value:best?best.value:'',confidence:best?Math.round(best.confidence):0};
 }
 async function readScore(){
  const c=makeCrop(.425,.095,.555,.215,7,0),w=await getWorker();
