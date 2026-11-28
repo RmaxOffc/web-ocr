@@ -50,7 +50,6 @@ const COLS={
  A:{rating:[.034,.069],name:[.132,.219],goals:[.222,.249],assists:[.289,.316],passes:[.356,.383],defense:[.425,.452]},
  B:{rating:[.490,.527],name:[.568,.680],goals:[.675,.702],assists:[.742,.769],passes:[.809,.836],defense:[.878,.905]}
 };
-};
 function status(t){$('status').textContent=t}
 function renderTable(id,rows){
  const table=document.createElement('table');
@@ -113,7 +112,7 @@ function normalizeNumeric(text,field){
    return n>=0.1&&n<=10.0?n.toFixed(1):'';
   }
   const digits=s.replace(/\D/g,'');
-  if(digits==='100')return '10.0';
+  if(digits==='100'||digits==='10')return '10.0';
   if(digits.length===2){
    const n=Number(digits[0]+'.'+digits[1]);
    return n>=0.1&&n<=10.0?n.toFixed(1):'';
@@ -152,7 +151,7 @@ async function readCell(box,field,team,rowIndex){
   for(const mode of modes){
    await worker.setParameters({
     tessedit_pageseg_mode:mode,
-    tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\\'-|',
+    tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\'-|',
     user_defined_dpi:'300',
     preserve_interword_spaces:'1'
    });
