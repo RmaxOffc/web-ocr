@@ -56,7 +56,7 @@ function renderTable(id,rows){
  const table=document.createElement('table');
  table.innerHTML='<colgroup><col style="width:13%"><col style="width:35%"><col style="width:10%"><col style="width:13%"><col style="width:14%"><col style="width:15%"></colgroup><thead><tr>'+HEAD.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead>';
  const body=document.createElement('tbody');
- rows.forEach((row,ri)=>{const tr=document.createElement('tr');FIELDS.forEach(f=>{const td=document.createElement('td');if(f==='name')td.className='name';const inp=document.createElement('input');inp.value=row[f]||'';inp.setAttribute('aria-label',LABEL[f]+' pemain '+(ri+1));if(f==='rating')inp.className='rating';inp.addEventListener('input',()=>row[f]=inp.value);td.append(inp);tr.append(td)});body.append(tr)});
+ rows.forEach((row,ri)=>{const tr=document.createElement('tr');FIELDS.forEach(f=>{const td=document.createElement('td');if(f==='name')td.className='name';const inp=document.createElement('input');inp.value=row[f]||'';inp.setAttribute('aria-label',LABEL[f]+' pemain '+(ri+1));if(f==='rating'){inp.className='rating';inp.type='number';inp.min='0.1';inp.max='10.0';inp.step='0.1';inp.inputMode='decimal';inp.title='Rating 0.1 sampai 10.0';inp.addEventListener('change',()=>{if(inp.value===''){row[f]='';return;}const n=Number(inp.value);if(!Number.isFinite(n)||n<0.1||n>10){inp.value='';row[f]='';}else{inp.value=n.toFixed(1);row[f]=inp.value;}});}inp.addEventListener('input',()=>row[f]=inp.value);td.append(inp);tr.append(td)});body.append(tr)});
  table.append(body);$(id).replaceChildren(table);
 }
 function render(){renderTable('tableA',teamA);renderTable('tableB',teamB)}
@@ -146,12 +146,13 @@ async function readCell(box,field,team,rowIndex){
  const candidates=[];
  const variants=numeric?[0,1,2,3]:[0,1];
  const modes=numeric?['8','7']:['7','8'];
+ let confident=false;
  for(const variant of variants){
   const crop=makeCrop(x1,y1,x2,y2,scale,variant);
   for(const mode of modes){
    await worker.setParameters({
     tessedit_pageseg_mode:mode,
-    tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\'-|',
+    tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\\'-|',
     user_defined_dpi:'300',
     preserve_interword_spaces:'1'
    });
@@ -169,8 +170,10 @@ async function readCell(box,field,team,rowIndex){
     }
     if(field==='name'&&value.length<2)score-=20;
     candidates.push({value,score,confidence,crop});
+    if(confidence>=82){confident=true;break;}
    }
   }
+  if(confident)break;
  }
  candidates.sort((a,b)=>b.score-a.score);
  const best=candidates[0]||null;
