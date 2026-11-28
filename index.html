@@ -47,8 +47,8 @@ const EMPTY=()=>({rating:'',name:'',goals:'',assists:'',passes:'',defense:''});
 // Coordinates are normalized against the full screenshot, based on the supplied 950x480 scoreboard.
 const ROWS=[[.444,.516],[.522,.594],[.600,.672],[.680,.756]];
 const COLS={
- A:{rating:[.034,.069],name:[.132,.219],goals:[.222,.249],assists:[.289,.316],passes:[.356,.383],defense:[.425,.452]},
- B:{rating:[.490,.527],name:[.568,.680],goals:[.675,.702],assists:[.742,.769],passes:[.809,.836],defense:[.878,.905]}
+ A:{rating:[.031,.073],name:[.119,.218],goals:[.213,.257],assists:[.280,.324],passes:[.347,.391],defense:[.414,.458]},
+ B:{rating:[.486,.532],name:[.558,.680],goals:[.668,.712],assists:[.735,.779],passes:[.802,.846],defense:[.869,.913]}
 };
 function status(t){$('status').textContent=t}
 function renderTable(id,rows){
@@ -106,16 +106,16 @@ function normalizeNumeric(text,field){
  const raw=(text||'').toUpperCase().replace(/[OQ]/g,'0').replace(/[IL|]/g,'1');
  let s=raw.replace(/[^0-9.,]/g,'').replace(/,/g,'.');
  if(field==='rating'){
-  const explicit=s.match(/(?:10|[0-9])\.[0-9]/);
+  const explicit=s.match(/10\\.0|[0-9]\\.[0-9]/);
   if(explicit){
    const n=Number(explicit[0]);
    return n>=0.1&&n<=10.0?n.toFixed(1):'';
   }
-  const digits=s.replace(/\D/g,'');
+  const digits=s.replace(/\\D/g,'');
   if(digits==='100'||digits==='10')return '10.0';
   if(digits.length===2){
    const n=Number(digits[0]+'.'+digits[1]);
-   return n>=0.1&&n<=10.0?n.toFixed(1):'';
+   return n>=0.1&&n<=9.9?n.toFixed(1):'';
   }
   if(digits.length===1){
    const n=Number(digits);
@@ -136,46 +136,36 @@ function normalizeName(text){
 async function readCell(box,field,team,rowIndex){
  const [x1,x2]=box,[rowTop,rowBottom]=ROWS[rowIndex];
  const rowH=rowBottom-rowTop;
- let y1=rowTop,y2=rowBottom;
- if(field==='rating'){y1=rowTop+rowH*.43;y2=rowBottom-rowH*.06;}
- else if(field==='name'){y1=rowTop+rowH*.14;y2=rowBottom-rowH*.12;}
- else {y1=rowTop+rowH*.24;y2=rowBottom-rowH*.22;}
- const scale=field==='name'?7:9;
- const worker=await getWorker(),numeric=field!=='name';
- const candidates=[];
- const variants=numeric?[0,1,2,3]:[0,1];
- const modes=numeric?['8','7']:['7','8'];
- let confident=false;
- for(const variant of variants){
-  const crop=makeCrop(x1,y1,x2,y2,scale,variant);
-  for(const mode of modes){
-   await worker.setParameters({
-    tessedit_pageseg_mode:mode,
-    tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\'-|',
-    user_defined_dpi:'300',
-    preserve_interword_spaces:'1'
-   });
-   const result=await worker.recognize(crop);
-   const raw=result.data.text||'';
-   const confidence=Number(result.data.confidence)||0;
-   const value=numeric?normalizeNumeric(raw,field):normalizeName(raw);
-   if(value){
-    let score=confidence;
-    if(field==='rating'){
-     const n=Number(value);
-     if(n<0.1||n>10)score-=100;
-     if(value.includes('.'))score+=8;
-     if(value==='10.0')score+=3;
-    }
-    if(field==='name'&&value.length<2)score-=20;
-    candidates.push({value,score,confidence,crop});
-    if(confidence>=82){confident=true;break;}
-   }
+ let y1=rowTop+rowH*.18,y2=rowBottom-rowH*.14;
+ if(field==='rating'){y1=rowTop+rowH*.34;y2=rowBottom-rowH*.08;}
+ if(field==='name'){y1=rowTop+rowH*.12;y2=rowBottom-rowH*.10;}
+ const scale=field==='name'?6:8;
+ const w=await getWorker(),numeric=field!=='name';
+ const attempts=numeric?[{v:0,psm:'8'},{v:1,psm:'8'},{v:2,psm:'7'}]:[{v:0,psm:'7'},{v:1,psm:'7'}];
+ let best=null;
+ for(const attempt of attempts){
+  const crop=makeCrop(x1,y1,x2,y2,scale,attempt.v);
+  await w.setParameters({
+   tessedit_pageseg_mode:attempt.psm,
+   tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\\'-|',
+   user_defined_dpi:'300',
+   preserve_interword_spaces:'1'
+  });
+  const result=await w.recognize(crop);
+  const raw=result.data.text||'';
+  const confidence=Number(result.data.confidence)||0;
+  const value=numeric?normalizeNumeric(raw,field):normalizeName(raw);
+  if(!value)continue;
+  let score=confidence;
+  if(field==='rating'){
+   const n=Number(value);
+   if(!Number.isFinite(n)||n<0.1||n>10)continue;
+   score+=8;
   }
-  if(confident)break;
+  if(field==='name'&&value.length<2)continue;
+  if(!best||score>best.score)best={value,score,confidence,crop};
+  if(confidence>=88)break;
  }
- candidates.sort((a,b)=>b.score-a.score);
- const best=candidates[0]||null;
  lastCrops.push({team,row:rowIndex+1,field,canvas:best?best.crop:makeCrop(x1,y1,x2,y2,scale,0)});
  return {value:best?best.value:'',confidence:best?Math.round(best.confidence):0};
 }
