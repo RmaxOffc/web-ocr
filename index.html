@@ -129,10 +129,12 @@ async function readCell(box,field,team,rowIndex){
  let value=numeric?normalizeNumeric(raw,field):normalizeName(raw);
  // Retry with a harder threshold if first pass is empty or weak.
  if(!value||conf<38){
+  const firstConfidence=conf;
   const alt=makeCrop(x1,y1+padY,x2,y2-padY,field==='name'?6:8,1);
-  result=await w.recognize(alt);raw=result.data.text||'';conf=result.data.confidence||0;
+  result=await w.recognize(alt);raw=result.data.text||'';
+  const secondConfidence=result.data.confidence||0;
   const candidate=numeric?normalizeNumeric(raw,field):normalizeName(raw);
-  if(candidate&&(!value||conf>(result.data.confidence||0)))value=candidate;
+  if(candidate&&(!value||secondConfidence>firstConfidence)){value=candidate;conf=secondConfidence;}
  }
  lastCrops.push({team,row:rowIndex+1,field,canvas:crop});
  return {value,confidence:Math.round(conf)};
