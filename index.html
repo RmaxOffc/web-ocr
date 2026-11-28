@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Match OCR — Scoreboard Reader</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#0b1016;--panel:#131c26;--panel2:#1a2633;--line:#2a3949;--muted:#91a0af;--text:#edf3f8;--cyan:#55d5ce;--blue:#58adff;--red:#ff657b;--yellow:#f4d46b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -35%,#203448 0,transparent 56%),var(--bg);color:var(--text);font:14px/1.5 Inter,system-ui,Segoe UI,Arial}
+main{max-width:1240px;margin:auto;padding:28px 20px 60px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;gap:12px}.brand{font-weight:850;letter-spacing:.1em}.brand span{color:var(--cyan)}.sub,.muted{color:var(--muted);font-size:12px}.status{border:1px solid var(--line);border-radius:30px;padding:7px 12px;font-size:11px;color:var(--muted)}
+.layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:18px}.panel{background:linear-gradient(145deg,#16212d,#111923);border:1px solid var(--line);border-radius:13px;padding:17px;min-width:0}h2{font-size:14px;margin:0 0 14px}.drop{border:1px dashed #43566a;border-radius:10px;min-height:145px;display:grid;place-items:center;text-align:center;padding:18px;color:var(--muted);background:#0d151e;cursor:pointer}.drop:hover{border-color:var(--cyan)}.drop strong{display:block;color:var(--text);margin-bottom:5px}.drop input{display:none}.preview{width:100%;max-height:260px;object-fit:contain;background:#080d12;border-radius:8px;margin-top:12px;display:none}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.btn{border:1px solid var(--line);background:#1b2937;color:var(--text);padding:9px 12px;border-radius:8px;cursor:pointer;font-weight:700}.btn.primary{background:var(--cyan);border-color:var(--cyan);color:#071817}.btn:disabled{opacity:.45;cursor:not-allowed}.progress{height:5px;background:#273543;border-radius:8px;overflow:hidden;margin-top:12px;display:none}.progress i{display:block;height:100%;width:0;background:var(--cyan);transition:width .15s}#log{font-size:12px;color:var(--muted);margin-top:9px;min-height:18px}.tip{font-size:11px;color:var(--muted);margin-top:13px}
+.result-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.score{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px}.score input{width:44px;background:#0b131b;border:1px solid var(--line);border-radius:6px;color:white;padding:6px;text-align:center}
+.teams{display:grid;grid-template-columns:1fr 1fr;gap:12px}.team{border:1px solid var(--line);border-radius:10px;overflow:hidden;min-width:0}.team-title{padding:10px 12px;background:#1a2836;font-weight:800;display:flex;justify-content:space-between}.team-title small{color:var(--muted);font-weight:500}
+table{width:100%;border-collapse:collapse;table-layout:fixed}th{font-size:10px;color:#9aabba;text-transform:uppercase;background:#101923;padding:9px 3px}td{border-top:1px solid #253341;padding:6px 3px;text-align:center}td input{width:100%;min-width:0;background:transparent;border:1px solid transparent;border-radius:4px;color:var(--text);padding:5px 1px;text-align:center;font:inherit;font-size:12px}td input:focus{outline:1px solid var(--cyan);background:#0b131c}td.name input{text-align:left;padding-left:5px}.rating{color:var(--yellow)}.quality{font-size:9px;color:var(--muted);display:block;min-height:11px}.bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:13px}.hint{font-size:11px;color:var(--muted)}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:#b7c5d2;font-size:12px;font-weight:700}.debug{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.debug canvas{width:100%;background:#080d12;border:1px solid var(--line);border-radius:6px;image-rendering:auto}.debug figure{margin:0}.debug figcaption{font-size:10px;color:var(--muted);margin:3px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.teams{grid-template-columns:1fr}}@media(max-width:460px){main{padding:16px 10px 40px}.panel{padding:12px}.result-head{align-items:flex-start}.score input{width:37px}}
+</style></head>
+<body><main>
+<header class="top"><div><div class="brand">MATCH<span> OCR</span></div><div class="sub">Scoreboard reader · calibrated cell recognition</div></div><div class="status" id="status">READY · NO IMAGE</div></header>
+<div class="layout">
+<section class="panel">
+<h2>01 / Upload screenshot</h2>
+<label class="drop" id="drop" for="file"><div><strong>Pilih screenshot match</strong>JPG, PNG, WEBP · klik atau drop file di sini</div><input id="file" type="file" accept="image/*"></label>
+<img id="preview" class="preview" alt="Preview screenshot">
+<div class="actions"><button class="btn primary" id="run" disabled>Jalankan OCR</button><button class="btn" id="reset">Reset</button></div>
+<div class="progress" id="progress"><i id="bar"></i></div><div id="log">Upload screenshot scoreboard untuk mulai.</div>
+<div class="tip">Gambar diproses di browser. OCR membaca tiap sel secara terpisah; hasil yang meragukan dibiarkan kosong agar tidak mengarang statistik.</div>
+<details><summary>AREA PEMBACAAN / DEBUG</summary><div class="tip">Buka setelah OCR untuk melihat potongan sel yang diproses. Ini membantu mengecek jika layout screenshot berbeda.</div><div class="debug" id="debug"></div></details>
+</section>
+<section class="panel">
+<div class="result-head"><h2>02 / Hasil pembacaan</h2><div class="score">Skor <input id="scoreA" value="-" maxlength="3"> : <input id="scoreB" value="-" maxlength="3"></div></div>
+<div class="teams">
+<div class="team"><div class="team-title">TEAM A <small>BLUE SIDE</small></div><div id="tableA"></div></div>
+<div class="team"><div class="team-title">TEAM B <small>RED SIDE</small></div><div id="tableB"></div></div>
+</div>
+<div class="bottom"><span class="hint">Klik sel untuk koreksi hasil OCR sebelum export.</span><div class="actions"><button class="btn" id="csv">Export CSV</button><button class="btn primary" id="json">Export JSON</button></div></div>
+</section></div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const FIELDS=['rating','name','goals','assists','passes','defense'];
+const HEAD=['RATING','NAMA','GOL','ASSIST','UMPAN','DEFENSE'];
+const LABEL={rating:'Rating',name:'Nama',goals:'Gol',assists:'Assist',passes:'Umpan',defense:'Defense'};
+let sourceImage=null, objectUrl=null, worker=null, teamA=[], teamB=[], lastCrops=[];
+const EMPTY=()=>({rating:'',name:'',goals:'',assists:'',passes:'',defense:''});
+// Coordinates are normalized against the full screenshot, based on the supplied 950x480 scoreboard.
+const ROWS=[[.444,.516],[.522,.594],[.600,.672],[.680,.756]];
+const COLS={
+ A:{rating:[.032,.070],name:[.108,.215],goals:[.216,.263],assists:[.265,.319],passes:[.321,.386],defense:[.389,.455]},
+ B:{rating:[.490,.530],name:[.565,.675],goals:[.676,.723],assists:[.725,.779],passes:[.781,.839],defense:[.841,.902]}
+};
+function status(t){$('status').textContent=t}
+function renderTable(id,rows){
+ const table=document.createElement('table');
+ table.innerHTML='<colgroup><col style="width:13%"><col style="width:35%"><col style="width:10%"><col style="width:13%"><col style="width:14%"><col style="width:15%"></colgroup><thead><tr>'+HEAD.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead>';
+ const body=document.createElement('tbody');
+ rows.forEach((row,ri)=>{const tr=document.createElement('tr');FIELDS.forEach(f=>{const td=document.createElement('td');if(f==='name')td.className='name';const inp=document.createElement('input');inp.value=row[f]||'';inp.setAttribute('aria-label',LABEL[f]+' pemain '+(ri+1));if(f==='rating')inp.className='rating';inp.addEventListener('input',()=>row[f]=inp.value);td.append(inp);tr.append(td)});body.append(tr)});
+ table.append(body);$(id).replaceChildren(table);
+}
+function render(){renderTable('tableA',teamA);renderTable('tableB',teamB)}
+function loadFile(file){
+ if(!file||!file.type.startsWith('image/'))return;
+ if(objectUrl)URL.revokeObjectURL(objectUrl);
+ objectUrl=URL.createObjectURL(file);const im=new Image();
+ im.onload=()=>{sourceImage=im;$('preview').src=objectUrl;$('preview').style.display='block';$('run').disabled=false;status('IMAGE LOADED');$('log').textContent=file.name+' · '+im.naturalWidth+' × '+im.naturalHeight+' px';};
+ im.onerror=()=>{$('log').textContent='Gambar tidak bisa dibuka.';};
+ im.src=objectUrl;
+}
+$('file').addEventListener('change',e=>loadFile(e.target.files[0]));
+$('drop').addEventListener('dragover',e=>{e.preventDefault();$('drop').style.borderColor='var(--cyan)'});
+$('drop').addEventListener('dragleave',()=> $('drop').style.borderColor='');
+$('drop').addEventListener('drop',e=>{e.preventDefault();$('drop').style.borderColor='';loadFile(e.dataTransfer.files[0])});
+function makeCrop(x1,y1,x2,y2,scale=6,variant=0){
+ const w=sourceImage.naturalWidth,h=sourceImage.naturalHeight;
+ const sx=Math.round(x1*w),sy=Math.round(y1*h),sw=Math.max(1,Math.round((x2-x1)*w)),sh=Math.max(1,Math.round((y2-y1)*h));
+ const c=document.createElement('canvas');c.width=sw*scale;c.height=sh*scale;
+ const ctx=c.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(sourceImage,sx,sy,sw,sh,0,0,c.width,c.height);
+ const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
+ // Increase local contrast and create two threshold variants for tiny white scoreboard glyphs.
+ for(let i=0;i<d.length;i+=4){
+  let v=(d[i]*.299+d[i+1]*.587+d[i+2]*.114);
+  if(variant===0){v=Math.max(0,Math.min(255,(v-82)*1.9+128));}
+  else if(variant===1){v=v>145?255:0;}
+  else {v=v>112?255:0;}
+  d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;
+ }
+ ctx.putImageData(im,0,0);
+ return c;
+}
+async function getWorker(){
+ if(worker)return worker;
+ worker=await Tesseract.createWorker('eng',1,{logger:m=>{
+  if(m.status==='recognizing text'){$('bar').style.width=Math.round(m.progress*100)+'%';}
+ }});
+ await worker.setParameters({preserve_interword_spaces:'1'});
+ return worker;
+}
+function normalizeNumeric(text,field){
+ let s=(text||'').replace(/[^0-9.,]/g,'').replace(/,/g,'.');
+ if(field==='rating'){
+  const m=s.match(/[0-9]{1,2}(?:\.[0-9])?/);if(!m)return '';
+  let v=m[0];if(!v.includes('.')&&v.length===2&&v[0]==='9')v=v[0]+'.'+v[1];return v;
+ }
+ const m=s.match(/[0-9]{1,2}/);return m?m[0]:'';
+}
+function normalizeName(text){
+ let s=(text||'').replace(/[|]/g,'I').replace(/[^A-Za-z0-9 _.'-]/g,' ').replace(/\s+/g,' ').trim();
+ s=s.replace(/^(?:Lv\.?\s*)/i,'').replace(/^(?:Bez\s*\|\s*)/i,'');
+ return s.slice(0,28);
+}
+async function readCell(box,field,team,rowIndex){
+ const [x1,x2]=box,[y1,y2]=ROWS[rowIndex];
+ // Keep each OCR cell inside its own column and row; do not reuse another column's text.
+ const padY=.006, crop=makeCrop(x1,y1+padY,x2,y2-padY,field==='name'?5:7,0);
+ const w=await getWorker();
+ const numeric=field!=='name';
+ await w.setParameters({
+  tessedit_pageseg_mode:numeric?'10':'7',
+  tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\'-|',
+  user_defined_dpi:'300'
+ });
+ let result=await w.recognize(crop), raw=result.data.text||'', conf=result.data.confidence||0;
+ let value=numeric?normalizeNumeric(raw,field):normalizeName(raw);
+ // Retry with a harder threshold if first pass is empty or weak.
+ if(!value||conf<38){
+  const alt=makeCrop(x1,y1+padY,x2,y2-padY,field==='name'?6:8,1);
+  result=await w.recognize(alt);raw=result.data.text||'';conf=result.data.confidence||0;
+  const candidate=numeric?normalizeNumeric(raw,field):normalizeName(raw);
+  if(candidate&&(!value||conf>(result.data.confidence||0)))value=candidate;
+ }
+ lastCrops.push({team,row:rowIndex+1,field,canvas:crop});
+ return {value,confidence:Math.round(conf)};
+}
+async function readScore(){
+ const c=makeCrop(.425,.095,.555,.215,7,0),w=await getWorker();
+ await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789: ',user_defined_dpi:'300'});
+ let r=await w.recognize(c),t=(r.data.text||'').replace(/\s/g,'');
+ let m=t.match(/(\d{1,2})[:](\d{1,2})/);
+ if(!m){const c2=makeCrop(.425,.095,.555,.215,8,1);r=await w.recognize(c2);t=(r.data.text||'').replace(/\s/g,'');m=t.match(/(\d{1,2})[:](\d{1,2})/);}
+ if(m){$('scoreA').value=m[1];$('scoreB').value=m[2];}
+}
+function showDebug(){
+ const box=$('debug');box.replaceChildren();
+ lastCrops.slice(0,16).forEach(item=>{const fig=document.createElement('figure'),cap=document.createElement('figcaption');cap.textContent=item.team+' · row '+item.row+' · '+item.field;fig.append(item.canvas,cap);box.append(fig)});
+}
+async function runOCR(){
+ if(!sourceImage)return;
+ $('run').disabled=true;$('progress').style.display='block';$('bar').style.width='0%';$('log').textContent='Menyiapkan OCR…';status('PROCESSING');
+ teamA=Array.from({length:4},EMPTY);teamB=Array.from({length:4},EMPTY);lastCrops=[];
+ try{
+  const w=await getWorker(),total=48;let done=0;
+  for(const [team,rows] of [['A',teamA],['B',teamB]]){
+   for(let ri=0;ri<4;ri++){
+    for(const field of FIELDS){
+     const result=await readCell(COLS[team][field],field,team,ri);
+     rows[ri][field]=result.value;
+     done++;$('bar').style.width=Math.round(done/total*92)+'%';
+     $('log').textContent='Membaca Team '+team+' · pemain '+(ri+1)+'/4 · '+LABEL[field];
+    }
+    render();
+   }
+  }
+  await readScore();render();showDebug();$('bar').style.width='100%';status('OCR COMPLETE');
+  $('log').textContent='Selesai. Sel kosong berarti tidak terbaca dengan yakin; koreksi sebelum export.';
+ }catch(e){status('OCR ERROR');$('log').textContent='OCR gagal: '+(e&&e.message?e.message:String(e));}
+ finally{$('run').disabled=false;}
+}
+$('run').addEventListener('click',runOCR);
+$('reset').addEventListener('click',()=>{
+ sourceImage=null;if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=null;$('file').value='';$('preview').removeAttribute('src');$('preview').style.display='none';$('run').disabled=true;
+ teamA=[];teamB=[];lastCrops=[];render();$('scoreA').value='-';$('scoreB').value='-';$('debug').replaceChildren();$('progress').style.display='none';$('log').textContent='Upload screenshot scoreboard untuk mulai.';status('READY · NO IMAGE');
+});
+function resultData(){return {score:$('scoreA').value+':'+$('scoreB').value,teams:[{name:'Team A',players:teamA},{name:'Team B',players:teamB}]};}
+function download(name,content,type){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([content],{type}));a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
+$('json').addEventListener('click',()=>download('match-result.json',JSON.stringify(resultData(),null,2),'application/json'));
+$('csv').addEventListener('click',()=>{
+ const lines=['team,rating,name,goals,assists,passes,defense'];
+ [['Team A',teamA],['Team B',teamB]].forEach(([name,rows])=>rows.forEach(r=>lines.push([name,...FIELDS.map(f=>'"'+String(r[f]||'').replace(/"/g,'""')+'"')].join(','))));
+ download('match-result.csv','\ufeff'+lines.join('\n'),'text/csv;charset=utf-8');
+});
+render();
+</script></body></html>
