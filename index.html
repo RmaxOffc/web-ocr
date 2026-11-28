@@ -106,12 +106,12 @@ function normalizeNumeric(text,field){
  const raw=(text||'').toUpperCase().replace(/[OQ]/g,'0').replace(/[IL|]/g,'1');
  let s=raw.replace(/[^0-9.,]/g,'').replace(/,/g,'.');
  if(field==='rating'){
-  const explicit=s.match(/10\\.0|[0-9]\\.[0-9]/);
+  const explicit=s.match(/10\.0|[0-9]\.[0-9]/);
   if(explicit){
    const n=Number(explicit[0]);
    return n>=0.1&&n<=10.0?n.toFixed(1):'';
   }
-  const digits=s.replace(/\\D/g,'');
+  const digits=s.replace(/\D/g,'');
   if(digits==='100'||digits==='10')return '10.0';
   if(digits.length===2){
    const n=Number(digits[0]+'.'+digits[1]);
@@ -147,7 +147,7 @@ async function readCell(box,field,team,rowIndex){
   const crop=makeCrop(x1,y1,x2,y2,scale,attempt.v);
   await w.setParameters({
    tessedit_pageseg_mode:attempt.psm,
-   tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\\'-|',
+   tessedit_char_whitelist:numeric?(field==='rating'?'0123456789.':'0123456789'):'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._\'-|',
    user_defined_dpi:'300',
    preserve_interword_spaces:'1'
   });
