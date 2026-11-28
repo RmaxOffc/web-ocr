@@ -99,8 +99,13 @@ async function getWorker(){
 function normalizeNumeric(text,field){
  let s=(text||'').replace(/[^0-9.,]/g,'').replace(/,/g,'.');
  if(field==='rating'){
-  const m=s.match(/[0-9]{1,2}(?:\.[0-9])?/);if(!m)return '';
-  let v=m[0];if(!v.includes('.')&&v.length===2&&v[0]==='9')v=v[0]+'.'+v[1];return v;
+  const explicit=s.match(/[0-9]{1,2}\\.[0-9]/);
+  if(explicit)return explicit[0];
+  const digits=s.replace(/\\D/g,'');
+  if(digits==='100')return '10.0';
+  if(digits.length===2&&digits[0]>='7'&&digits[0]<='9')return digits[0]+'.'+digits[1];
+  if(digits.length===1)return digits+'.0';
+  return '';
  }
  const m=s.match(/[0-9]{1,2}/);return m?m[0]:'';
 }
